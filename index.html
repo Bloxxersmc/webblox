@@ -3,6 +3,12 @@
 <head>
   <script>
     (function () {
+      const params = new URLSearchParams(location.search);
+      const home = !['placeId', 'launcher', 'flag'].some(key => params.has(key));
+      if (home && (!window.WEBLOX_SERVER || params.get('mode') === 'wisp')) {
+        document.documentElement.dataset.launcherUnavailable = 'true';
+        return;
+      }
       var scheme = matchMedia('(prefers-color-scheme: dark)');
       var write = function () {
         var M = window.Module;
@@ -46,12 +52,7 @@
         else console.warn('[local] ?mode=node needs the Node server; serving from a static host, so wisp it is');
       }
       window.WEBLOX_MODE = mode;
-      var opened = new URLSearchParams(location.search);
-      if (mode === 'wisp' && !opened.has('placeId') && !opened.has('launcher') && !opened.has('flag')) {
-        window.stop();
-        location.replace('/launcher/' + location.search + location.hash);
-        return;
-      }
+      if (document.documentElement.dataset.launcherUnavailable) return;
       var framePrefix = mode === 'node' ? '/__proxy__/' : '/__frame__/';
       window.__webbloxWebViewUrl = function (url) {
         return /^https?:\/\//i.test(url) ? location.origin + framePrefix + url : url;
@@ -626,7 +627,7 @@
 
     let startupStep = 'settings';
     setTimeout(() => {
-      const status = document.getElementById('status').textContent;
+      const status = document.getElementById('status')?.textContent || '';
       if (status.startsWith('Preparing')) console.warn('[local] still preparing after 15s, last step: ' + startupStep);
     }, 15000);
 
@@ -718,6 +719,14 @@
     window.__webbloxFullbright = loadSettings().fullbright;
 
     (async () => {
+      if (document.documentElement.dataset.launcherUnavailable) {
+        const home = document.createElement('main');
+        home.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#111214;color:white;font:16px system-ui;padding:24px';
+        home.innerHTML = '<h1>WebBlox</h1><p>The launcher is currently unavailable.</p>';
+        document.body.replaceChildren(home);
+        document.title = 'WebBlox';
+        return;
+      }
       applyRenderScale();
       if (mode === 'node') await limited(startSettingsSync(), 1000);
 

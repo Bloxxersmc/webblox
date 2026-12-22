@@ -462,7 +462,7 @@ async function serveLocal(request, url, path, clientId) {
   }
   if (path.startsWith('/perf-collect/')) return isolate(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
   if ((path === '/' || path === '/index.html') && !ENGINE_PARAMS.some(name => url.searchParams.has(name))) {
-    return Response.redirect(own(LAUNCHER_PATH) + url.search, 302);
+    return ownFile('/index.html', url.search, request);
   }
   if (path === '/' || path === '/games/start') return ownFile('/index.html', url.search, request);
   if (path.startsWith('/engine/')) return engineFile(path.slice('/engine/'.length), clientId);
