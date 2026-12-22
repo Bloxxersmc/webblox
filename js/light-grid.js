@@ -3,7 +3,8 @@
 
   if (new URLSearchParams(location.search).get('lightgrid') === '0') return;
 
-  const proto = window.__webbloxWebGPU ? {} : WebGL2RenderingContext.prototype;
+  const proto = window.__webbloxWebGPU ? {} : window.WebGL2RenderingContext?.prototype;
+  if (!proto) return;
   const GL = {
     UNIFORM_BUFFER: 0x8A11,
     TEXTURE_3D: 0x806F,

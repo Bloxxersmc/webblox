@@ -3,7 +3,8 @@
 
   if (window.__webbloxWebGPU || new URLSearchParams(location.search).get('ubostream') === '0') return;
 
-  const proto = WebGL2RenderingContext.prototype;
+  const proto = window.WebGL2RenderingContext?.prototype;
+  if (!proto) return;
   const GL = {
     UNIFORM_BUFFER: 0x8A11,
     DYNAMIC_DRAW: 0x88E8,

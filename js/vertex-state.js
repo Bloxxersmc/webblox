@@ -3,7 +3,8 @@
 
   if (window.__webbloxWebGPU || new URLSearchParams(location.search).get('vertexstate') === '0') return;
 
-  const proto = WebGL2RenderingContext.prototype;
+  const proto = window.WebGL2RenderingContext?.prototype;
+  if (!proto) return;
   const GL = {
     ARRAY_BUFFER: 0x8892,
     ELEMENT_ARRAY_BUFFER: 0x8893,

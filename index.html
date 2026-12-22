@@ -630,6 +630,91 @@
       if (status.startsWith('Preparing')) console.warn('[local] still preparing after 15s, last step: ' + startupStep);
     }, 15000);
 
+    // Observe the initial scripts only. Leave requests and the engine's own handlers intact.
+    function watchStartup(loader) {
+      const overlay = document.getElementById('loading-overlay');
+      const panel = overlay.querySelector('.loading-error-panel');
+      const status = document.getElementById('status');
+      const message = document.getElementById('loading-error-message');
+      const title = document.getElementById('loading-error-title');
+      const leave = document.getElementById('loading-error-leave');
+      let stage = 'Engine loader';
+      let warning = '';
+      let timer;
+      let finished = false;
+      const player = target => target instanceof HTMLScriptElement &&
+        target.src.split(/[?#]/)[0].endsWith('/WasmPlayer.js');
+
+      function waitFor(name) {
+        clearTimeout(timer);
+        if (warning && status.textContent === warning) status.textContent = 'Preparing WebBlox…';
+        stage = name;
+        timer = setTimeout(() => {
+          if (finished || !panel.hidden || overlay.hidden) return;
+          warning = stage + ' is still loading after 15 seconds.';
+          if (status.textContent.startsWith('Preparing')) status.textContent = warning;
+          console.warn('[startup]', warning);
+        }, 15000);
+      }
+
+      function finish() {
+        finished = true;
+        clearTimeout(timer);
+        observer.disconnect();
+        window.removeEventListener('error', onError, true);
+        document.removeEventListener('load', onLoad, true);
+        if (warning && status.textContent === warning) status.textContent = 'Preparing WebBlox…';
+      }
+
+      function fail(name, detail) {
+        if (finished) return;
+        finish();
+        if (panel.hidden) leave.addEventListener('click', window.__webbloxExit, { once: true });
+        title.textContent = name + ' failed';
+        status.textContent = message.textContent = detail;
+        panel.hidden = false;
+        overlay.classList.add('loading-failed');
+        overlay.setAttribute('aria-label', title.textContent);
+        overlay.setAttribute('aria-busy', 'false');
+        leave.focus({ preventScroll: true });
+      }
+
+      function onError(event) {
+        if (event.target === loader) {
+          fail('Engine loader', 'The browser could not load WasmLoader.js.');
+        } else if (player(event.target)) {
+          // The player already has a handler that opens the generic panel.
+          setTimeout(() => fail('Player script', 'The browser could not load WasmPlayer.js.'), 0);
+        } else if (event instanceof ErrorEvent && event.filename) {
+          const isLoader = event.filename === loader.src;
+          const isPlayer = Array.from(document.scripts).some(script =>
+            player(script) && script.src === event.filename);
+          if (!isLoader && !isPlayer) return;
+          const kind = event.error?.name || 'Script error';
+          const file = isLoader ? 'WasmLoader.js' : 'WasmPlayer.js';
+          fail(isLoader ? 'Engine loader' : 'Player script', file + ' raised an exception (' + kind + ').');
+        }
+      }
+
+      function onLoad(event) {
+        if (event.target === loader) waitFor('Player script');
+        else if (player(event.target)) finish();
+      }
+
+      const observer = new MutationObserver(() => {
+        if (panel.hidden || finished || window.__wasmLoaderContext) return;
+        if (!window.robloxWasmHostConfig) {
+          fail('Configuration', 'Engine configuration is missing.');
+        } else {
+          fail('Configuration', 'The loader could not initialize its configuration.');
+        }
+      });
+      observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+      window.addEventListener('error', onError, true);
+      document.addEventListener('load', onLoad, true);
+      waitFor(stage);
+    }
+
     window.__webbloxFullbright = loadSettings().fullbright;
 
     (async () => {
@@ -685,12 +770,16 @@
       var version = 'version-75f1039cb4964863';
       window.__webbloxEngineVersion = version;
       window.__webbloxIndexBuild = 'gpudebug2';
-      localStorage.setItem('clientVersion_prod', JSON.stringify({
-        clientVersionUpload: version,
-        version: '',
-        channelName: '',
-        cachedAt: Date.now()
-      }));
+      try {
+        localStorage.setItem('clientVersion_prod', JSON.stringify({
+          clientVersionUpload: version,
+          version: '',
+          channelName: '',
+          cachedAt: Date.now()
+        }));
+      } catch (error) {
+        console.warn('[metadata] Version cache unavailable:', error.name);
+      }
 
       if (window.__webbloxWebGPU) {
         startupStep = 'webgpu';
@@ -725,6 +814,7 @@
       startupStep = 'engine files';
       var script = document.createElement('script');
       script.src = '/engine/WasmLoader.js';
+      watchStartup(script);
       document.body.appendChild(script);
     })();
   </script>

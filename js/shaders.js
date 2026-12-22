@@ -11,7 +11,11 @@
   const IN_FLIGHT = 12;
   const POLL_MS = 30;
 
-  const proto = WebGL2RenderingContext.prototype;
+  const proto = window.WebGL2RenderingContext?.prototype;
+  if (!proto) {
+    window.shaderWarmReport = () => ({ supported: false, reason: 'WebGL2 unavailable' });
+    return;
+  }
   const native = {};
   for (const name of ['createShader', 'shaderSource', 'compileShader', 'createProgram', 'attachShader',
                       'bindAttribLocation', 'linkProgram', 'getProgramParameter', 'deleteProgram',
@@ -25,7 +29,10 @@
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  const dbReady = openDb().catch(() => null);
+  const dbReady = openDb().catch(error => {
+    console.warn('[shaders] Local cache unavailable:', error?.name);
+    return null;
+  });
 
   const hashKey = str => {
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -60,18 +67,58 @@
       .catch(() => {});
   };
 
+  let writing = false;
+  let retryAvailable = true;
+  let writeFailures = 0;
+  let lastWriteError = null;
+
+  function commitBatch(db, batch) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      let enqueueError;
+      tx.oncomplete = () => enqueueError ? reject(enqueueError) : resolve();
+      tx.onabort = () => reject(enqueueError || tx.error || new DOMException('Write aborted', 'AbortError'));
+      try {
+        const store = tx.objectStore(STORE);
+        for (const [key, rec] of batch) store.put(rec, key);
+      } catch (error) {
+        enqueueError = error;
+        try { tx.abort(); } catch { reject(error); }
+      }
+    });
+  }
+
+  function scheduleSave() {
+    if (!saveTimer) saveTimer = setTimeout(save, 2000);
+  }
+
   const save = async () => {
     saveTimer = 0;
     share();
     const db = await dbReady;
-    if (!db || !unsaved.size) return;
+    if (!db || writing || !unsaved.size) return;
+    writing = true;
     const batch = [...unsaved];
-    unsaved.clear();
     try {
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      for (const [key, rec] of batch) store.put(rec, key);
-    } catch {}
+      await commitBatch(db, batch);
+      for (const [key, record] of batch) {
+        if (unsaved.get(key) === record) unsaved.delete(key);
+      }
+      lastWriteError = null;
+      retryAvailable = true;
+      if (unsaved.size) scheduleSave();
+    } catch (error) {
+      writeFailures++;
+      lastWriteError = error?.name || 'WriteError';
+      console.warn('[shaders] Write failed, records retained:', lastWriteError);
+      // Bound retries when storage stays full. New records also trigger a save.
+      if (retryAvailable) {
+        retryAvailable = false;
+        scheduleSave();
+      }
+    } finally {
+      writing = false;
+    }
   };
 
   const remember = rec => {
@@ -81,7 +128,7 @@
     unsaved.set(key, rec);
     if (!sharedKeys.has(key)) unshared.set(key, rec);
     stats.recorded++;
-    if (!saveTimer) saveTimer = setTimeout(save, 2000);
+    scheduleSave();
   };
 
   proto.createShader = function (type) {
@@ -230,5 +277,5 @@
     return ctx;
   };
 
-  window.shaderWarmReport = () => ({ ...stats, known: known.size });
+  window.shaderWarmReport = () => ({ ...stats, known: known.size, pending: unsaved.size, writeFailures, lastWriteError });
 })();

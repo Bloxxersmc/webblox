@@ -3,7 +3,8 @@
 
   if (window.__webbloxWebGPU) return;
 
-  const proto = WebGL2RenderingContext.prototype;
+  const proto = window.WebGL2RenderingContext?.prototype;
+  if (!proto) return;
   const GL = {
     FRAMEBUFFER: 0x8D40,
     DRAW_FRAMEBUFFER: 0x8CA9,
